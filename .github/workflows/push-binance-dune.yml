@@ -27,8 +27,8 @@ jobs:
       - name: Install numpy
         run: pip install numpy
 
-      - name: Build last 7 days of fair prices and push to Dune
+      - name: Build yesterday's fair prices and push to Dune
         env:
           DUNE_API_KEY: ${{ secrets.DUNE_API_KEY }}
-          DAYS: "7"
+          DAYS: "1"   # yesterday only, the same day the Dune query uses
         run: python push_binance_to_dune.py
