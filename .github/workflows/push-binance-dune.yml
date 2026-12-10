@@ -4,7 +4,7 @@ on:
   schedule:
     # 05:00 UTC daily. GitHub may delay scheduled runs by a few minutes at peak;
     # that's fine because yesterday's Binance dump is already published by 06:00.
-    - cron: "0 5 * * *"
+    - cron: "37 1 * * *"
   workflow_dispatch: {}   # allow manual runs from the Actions tab
 
 # Never let two runs overlap (a slow run + the next schedule).
