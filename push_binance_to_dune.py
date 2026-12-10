@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Push a Binance "fair price" for every second to Dune, for three pairs:
-SOL/USDC, SOL/USDT and USDC/USDT. Rolling window of the last 7 complete UTC
-days (today is ignored). Uploading replaces each table, so every daily run is
-"drop the oldest day, add the newest".
+SOL/USDC, SOL/USDT and USDC/USDT. By default only YESTERDAY (UTC) is pushed,
+the same day the Dune query looks at. Uploading replaces each table, so the
+tables always hold exactly one day.
 
 How the fair price is built (per second):
   1. Download Binance's free daily trade files (data.binance.vision):
@@ -22,14 +22,14 @@ How the fair price is built (per second):
          fair_hi = highest  (most generous price for a BUY fill)
 
 Tables (Dune adds the "dataset_" prefix to API uploads):
-  dune.<namespace>.dataset_binance_fair_solusdc_1s_7d
-  dune.<namespace>.dataset_binance_fair_solusdt_1s_7d
-  dune.<namespace>.dataset_binance_fair_usdcusdt_1s_7d
+  dune.<namespace>.dataset_binance_fair_solusdc_1s
+  dune.<namespace>.dataset_binance_fair_solusdt_1s
+  dune.<namespace>.dataset_binance_fair_usdcusdt_1s
 Columns: sec (unix seconds, UTC), fair, fair_lo, fair_hi
 
 Only required configuration: DUNE_API_KEY (env var / GitHub secret).
 Optional env vars:
-  DAYS            window length in days                 (default "7")
+  DAYS            number of days to push                (default "1" = yesterday)
   END_DATE        last day of the window, YYYY-MM-DD    (default: yesterday UTC)
   DUNE_IS_PRIVATE "true"/"false"                        (default "false")
   DRY_RUN         "1" = write CSVs to ./out instead of uploading
@@ -51,7 +51,7 @@ import numpy as np
 
 # ----------------------------- configuration --------------------------------
 DUNE_API_KEY = os.environ.get("DUNE_API_KEY")
-WINDOW_DAYS = int(os.environ.get("DAYS", "7"))
+WINDOW_DAYS = int(os.environ.get("DAYS", "1"))
 END_DATE = os.environ.get("END_DATE", "").strip()
 IS_PRIVATE = os.environ.get("DUNE_IS_PRIVATE", "false").lower() == "true"
 DRY_RUN = os.environ.get("DRY_RUN", "") == "1"
@@ -68,9 +68,9 @@ MARKETS = {
 }
 # pair -> (Dune table name, decimals written to the CSV)
 TABLES = {
-    "SOL/USDC": ("binance_fair_solusdc_1s_7d", 6),
-    "SOL/USDT": ("binance_fair_solusdt_1s_7d", 6),
-    "USDC/USDT": ("binance_fair_usdcusdt_1s_7d", 8),
+    "SOL/USDC": ("binance_fair_solusdc_1s", 6),
+    "SOL/USDT": ("binance_fair_solusdt_1s", 6),
+    "USDC/USDT": ("binance_fair_usdcusdt_1s", 8),
 }
 
 SNAPS_PER_SEC = 10          # one snapshot every 0.1 s
@@ -226,7 +226,7 @@ def main():
     today = dt.datetime.now(dt.timezone.utc).date()
     end = dt.date.fromisoformat(END_DATE) if END_DATE else today - dt.timedelta(days=1)
     days = [end - dt.timedelta(days=k) for k in range(WINDOW_DAYS - 1, -1, -1)]
-    print(f"Window = {days[0]} .. {days[-1]} ({WINDOW_DAYS} days, UTC; today ignored)")
+    print(f"Days = {days[0]} .. {days[-1]} ({WINDOW_DAYS} day(s), UTC; today ignored)")
 
     per_pair = {p: [] for p in TABLES}
     built = []
@@ -234,7 +234,7 @@ def main():
         print(f"== {day} ==")
         res = build_day(day)
         if res is None:
-            print(f"    SKIP {day}: a Binance file is not published yet (next run will include it)")
+            print(f"    SKIP {day}: a Binance file is not published yet")
             continue
         for p, rows in res.items():
             if not np.isfinite(rows).all() or (rows[:, 1:] <= 0).any():
@@ -245,7 +245,7 @@ def main():
         for k in [k for k in _cache if k[1] < day]:   # free memory: keep only this day for the next lookback
             del _cache[k]
     if not built:
-        sys.exit("ERROR: no day could be built.")
+        sys.exit("ERROR: no day could be built; Dune tables left unchanged.")
 
     for pair, (table, decimals) in TABLES.items():
         rows = np.vstack(per_pair[pair])
